@@ -1,0 +1,33 @@
+# === OS ===
+.DS_Store
+Thumbs.db
+
+# === IDE ===
+.idea/
+*.iml
+.vscode/
+*.swp
+
+# === Node / Frontend ===
+node_modules/
+dist/
+build/
+coverage/
+*.log
+
+# === Java / Maven Backend ===
+backend/target/
+*.class
+*.jar
+*.war
+
+# === Secrets & Credentials ===
+.env*
+!.env.example
+backend/src/main/resources/application.yml
+backend/src/main/resources/application.properties
+backend/src/main/resources/keystore.p12
+*.p12
+*.jks
+*.pem
+*.key
