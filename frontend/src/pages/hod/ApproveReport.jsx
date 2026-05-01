@@ -38,7 +38,7 @@ export default function ApproveReport() {
       alert('Please provide your signature before approving.');
       return;
     }
-    const signatureBase64 = sigPad.current.getTrimmedCanvas().toDataURL('image/png');
+    const signatureBase64 = sigPad.current.getCanvas().toDataURL('image/png');
     approveMutation.mutate(signatureBase64);
   };
 

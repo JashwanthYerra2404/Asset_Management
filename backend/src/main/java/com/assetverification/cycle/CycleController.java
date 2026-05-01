@@ -67,9 +67,14 @@ public class CycleController {
 
     @PutMapping("/{id}/complete")
     @PreAuthorize("hasRole('HOD')")
-    public ResponseEntity<VerificationCycle> completeCycle(@PathVariable Long id, @RequestBody(required = false) Map<String, String> payload) {
-        String signature = payload != null ? payload.get("signature") : null;
-        return ResponseEntity.ok(cycleService.completeCycle(id, signature));
+    public ResponseEntity<?> completeCycle(@PathVariable Long id, @RequestBody(required = false) Map<String, String> payload) {
+        try {
+            String signature = payload != null ? payload.get("signature") : null;
+            return ResponseEntity.ok(cycleService.completeCycle(id, signature));
+        } catch (Exception e) {
+            e.printStackTrace();
+            return ResponseEntity.status(500).body(Map.of("error", e.getMessage() != null ? e.getMessage() : "Unknown error"));
+        }
     }
 
     @PutMapping("/{id}/recheck")

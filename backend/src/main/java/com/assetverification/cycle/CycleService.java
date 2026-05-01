@@ -77,10 +77,9 @@ public class CycleService {
 
     public VerificationCycle submitByVerifier(Long id, String signatureBase64) {
         VerificationCycle c = getCycleById(id);
-        if (signatureBase64 != null && signatureBase64.contains(",")) {
+        if (signatureBase64 != null && !signatureBase64.isEmpty()) {
             try {
-                byte[] imageBytes = java.util.Base64.getDecoder().decode(signatureBase64.split(",")[1]);
-                String url = storageService.uploadImage(imageBytes, "verifier_sig_" + id + "_" + System.currentTimeMillis());
+                String url = storageService.uploadImage(signatureBase64, "verifier_sig_" + id + "_" + System.currentTimeMillis());
                 c.setVerifierSignatureUrl(url);
             } catch (Exception e) {
                 throw new RuntimeException("Failed to upload verifier signature", e);
@@ -103,10 +102,9 @@ public class CycleService {
     public VerificationCycle completeCycle(Long id, String hodSignatureBase64) {
         VerificationCycle c = getCycleById(id);
         
-        if (hodSignatureBase64 != null && hodSignatureBase64.contains(",")) {
+        if (hodSignatureBase64 != null && !hodSignatureBase64.isEmpty()) {
             try {
-                byte[] imageBytes = java.util.Base64.getDecoder().decode(hodSignatureBase64.split(",")[1]);
-                String url = storageService.uploadImage(imageBytes, "hod_sig_" + id + "_" + System.currentTimeMillis());
+                String url = storageService.uploadImage(hodSignatureBase64, "hod_sig_" + id + "_" + System.currentTimeMillis());
                 c.setHodSignatureUrl(url);
             } catch (Exception e) {
                 throw new RuntimeException("Failed to upload HOD signature", e);

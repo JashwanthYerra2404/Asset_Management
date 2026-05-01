@@ -106,7 +106,7 @@ export default function VerifierDashboard() {
       alert('Please provide a signature.');
       return;
     }
-    const signatureBase64 = sigPad.current.getTrimmedCanvas().toDataURL('image/png');
+    const signatureBase64 = sigPad.current.getCanvas().toDataURL('image/png');
     signCycleMutation.mutate({ cycleId: signingCycleId, signature: signatureBase64 });
   };
 

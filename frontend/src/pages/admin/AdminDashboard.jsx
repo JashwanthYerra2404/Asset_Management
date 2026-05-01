@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import * as inventoryApi from '../../api/inventoryApi';
 import * as cycleApi from '../../api/cycleApi';
+import * as reportApi from '../../api/reportApi';
 import StatusBadge from '../../components/StatusBadge';
 
 export default function AdminDashboard() {
@@ -12,7 +13,22 @@ export default function AdminDashboard() {
   const available = items?.filter(i => i.status === 'AVAILABLE').length || 0;
   const issues = items?.filter(i => i.status !== 'AVAILABLE' && i.status !== 'NOT_VERIFIED').length || 0;
   const pendingCycles = cycles?.filter(c => c.status === 'PENDING_ADMIN') || [];
+  const completedCycles = cycles?.filter(c => c.status === 'COMPLETE') || [];
   const activeCycles = cycles?.filter(c => c.status !== 'COMPLETE').length || 0;
+
+  const handleDownloadPdf = async (cycleId, cycleName) => {
+    try {
+      const { data } = await reportApi.downloadPdf(cycleId);
+      const url = window.URL.createObjectURL(new Blob([data]));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${cycleName || 'report-' + cycleId}.pdf`;
+      link.click();
+      window.URL.revokeObjectURL(url);
+    } catch {
+      alert('Failed to download PDF report.');
+    }
+  };
 
   return (
     <div className="page-container fade-in">
@@ -78,6 +94,33 @@ export default function AdminDashboard() {
         </Link>
       </div>
 
+      {completedCycles.length > 0 && (
+        <div className="glass-card" style={{ marginBottom: 32, borderLeft: '4px solid var(--secondary)' }}>
+          <h3 style={{ marginBottom: 4 }}>📁 Completed Reports Archive</h3>
+          <p style={{ color: 'var(--text-muted)', fontSize: 13, marginBottom: 16 }}>Finalized and cryptographically sealed verification reports</p>
+          <table className="data-table">
+            <thead><tr><th>Cycle</th><th>Department</th><th>FY</th><th>Items</th><th>Verified</th><th>Status</th><th>Report</th></tr></thead>
+            <tbody>
+              {completedCycles.map(c => (
+                <tr key={c.id}>
+                  <td style={{ fontWeight: 500 }}>{c.name}</td>
+                  <td>{c.department}</td>
+                  <td>{c.financialYear}</td>
+                  <td>{c.totalItems}</td>
+                  <td>{c.verifiedItems || 0}</td>
+                  <td><StatusBadge status={c.status} /></td>
+                  <td>
+                    <button className="btn btn-ghost btn-sm" onClick={() => handleDownloadPdf(c.id, c.name)}>
+                      📄 Download PDF
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
       {items && items.length > 0 && (
         <div className="glass-card">
           <h3 style={{ marginBottom: 16 }}>Recent Inventory Items</h3>
@@ -99,4 +142,3 @@ export default function AdminDashboard() {
     </div>
   );
 }
-

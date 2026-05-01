@@ -47,12 +47,12 @@ public class S3StorageService {
     }
 
     /**
-     * Upload image bytes directly.
+     * Upload a base64 data URI image directly.
      * 
      * @return The secure URL of the uploaded image for signatures.
      */
-    public String uploadImage(byte[] imageBytes, String fileName) throws IOException {
-        Map uploadResult = cloudinary.uploader().upload(imageBytes,
+    public String uploadImage(String dataUri, String fileName) throws IOException {
+        Map uploadResult = cloudinary.uploader().upload(dataUri,
                 ObjectUtils.asMap(
                         "folder", "asset-verification",
                         "public_id", fileName));
