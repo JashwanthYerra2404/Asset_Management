@@ -57,7 +57,7 @@ export default function Navbar() {
       </div>
 
       <div className={`navbar-user${menuOpen ? ' open' : ''}`}>
-        <span className={`user-badge role-${user.role.toLowerCase()}`}>{user.role}</span>
+        <span className={`user-badge role-${user.role?.toLowerCase()}`}>{user.role}</span>
         <span style={{ fontSize: 14, color: 'var(--text-secondary)' }}>{user.fullName || user.username}</span>
         <button className="btn btn-ghost btn-sm" onClick={handleLogout}>Logout</button>
       </div>
