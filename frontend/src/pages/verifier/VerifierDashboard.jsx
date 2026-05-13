@@ -2,11 +2,13 @@ import { useState, useMemo, useRef } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import SignatureCanvas from 'react-signature-canvas';
+import Swal from 'sweetalert2';
 import { useAuth } from '../../auth/AuthContext';
 import * as verificationApi from '../../api/verificationApi';
 import * as cycleApi from '../../api/cycleApi';
 import * as inventoryApi from '../../api/inventoryApi';
 import StatusBadge from '../../components/StatusBadge';
+import DonutChart from '../../components/charts/DonutChart';
 
 export default function VerifierDashboard() {
   const { user } = useAuth();
@@ -16,6 +18,8 @@ export default function VerifierDashboard() {
   const [selectedTasks, setSelectedTasks] = useState([]);
   const [showSignModal, setShowSignModal] = useState(false);
   const [signingCycleId, setSigningCycleId] = useState('');
+  const [signatureMethod, setSignatureMethod] = useState('draw');
+  const [uploadedSignatureUrl, setUploadedSignatureUrl] = useState('');
 
   // Fetch tasks for the verifier
   const { data: tasks, isLoading: isLoadingTasks } = useQuery({
@@ -28,6 +32,23 @@ export default function VerifierDashboard() {
     queryKey: ['inventory'],
     queryFn: () => inventoryApi.getAll().then(r => r.data)
   });
+
+  // Fetch all cycles to show cycle names instead of IDs
+  const { data: allCycles } = useQuery({
+    queryKey: ['all-cycles-list'],
+    queryFn: () => cycleApi.getAll().then(r => r.data)
+  });
+
+  const cycleMap = useMemo(() => {
+    const map = new Map();
+    if (allCycles) {
+      allCycles.forEach(c => {
+        map.set(c.id, c);
+        map.set(String(c.id), c); // Also set string version just in case
+      });
+    }
+    return map;
+  }, [allCycles]);
 
   // Bulk verification mutation
   const bulkSubmitMutation = useMutation({
@@ -43,7 +64,7 @@ export default function VerifierDashboard() {
   });
 
   const signCycleMutation = useMutation({
-    mutationFn: ({ cycleId, signature }) => cycleApi.verifierSubmit(cycleId, signature),
+    mutationFn: ({ cycleId, signature }) => cycleApi.verifierSubmit(cycleId, user.userId, signature),
     onSuccess: () => {
       setShowSignModal(false);
       setSigningCycleId('');
@@ -91,10 +112,18 @@ export default function VerifierDashboard() {
   };
 
   const handleBulkVerify = () => {
-    if (selectedTasks.length === 0) return;
-    if (window.confirm(`Are you sure you want to verify ${selectedTasks.length} assets as Good Condition?`)) {
-      bulkSubmitMutation.mutate(selectedTasks);
-    }
+    if (!selectedTasks.length) return;
+    Swal.fire({
+      title: 'Confirm',
+      text: `Are you sure you want to verify ${selectedTasks.length} assets as Good Condition?`,
+      icon: 'question',
+      showCancelButton: true,
+      confirmButtonText: 'Yes, Verify'
+    }).then((result) => {
+      if (result.isConfirmed) {
+        bulkSubmitMutation.mutate(selectedTasks);
+      }
+    });
   };
 
   const handleSignSubmit = () => {
@@ -102,11 +131,20 @@ export default function VerifierDashboard() {
       alert('Please select a cycle to sign for.');
       return;
     }
-    if (sigPad.current.isEmpty()) {
-      alert('Please provide a signature.');
-      return;
+    let signatureBase64 = '';
+    if (signatureMethod === 'draw') {
+      if (sigPad.current.isEmpty()) {
+        alert('Please provide a signature.');
+        return;
+      }
+      signatureBase64 = sigPad.current.getCanvas().toDataURL('image/png');
+    } else {
+      if (!uploadedSignatureUrl) {
+        alert('Please upload a signature image.');
+        return;
+      }
+      signatureBase64 = uploadedSignatureUrl;
     }
-    const signatureBase64 = sigPad.current.getCanvas().toDataURL('image/png');
     signCycleMutation.mutate({ cycleId: signingCycleId, signature: signatureBase64 });
   };
 
@@ -114,8 +152,40 @@ export default function VerifierDashboard() {
   
   const uniqueCycles = useMemo(() => {
     if (!tasks) return [];
+    // Get unique cycle IDs that the current verifier is assigned to
     const cycles = new Set(tasks.map(t => t.cycleId));
-    return Array.from(cycles);
+    return Array.from(cycles).filter(id => {
+      const cycle = cycleMap.get(id);
+      
+      // Only show cycles that are still IN_PROGRESS (verifier stage)
+      // AND that the current verifier has NOT signed yet
+      if (cycle?.status !== 'IN_PROGRESS') return false;
+      
+      const signedList = cycle?.signedVerifiers ? cycle.signedVerifiers.split(',') : [];
+      if (signedList.includes(String(user.userId))) return false;
+
+      // Only show the cycle for signing if the current verifier has completed ALL their tasks in it
+      const myTasksInCycle = tasks.filter(t => t.cycleId === id);
+      const allDone = myTasksInCycle.length > 0 && myTasksInCycle.every(t => t.submitted);
+      
+      return allDone;
+    });
+  }, [tasks, cycleMap, user.userId]);
+
+  // Analytics data
+  const statusBreakdown = useMemo(() => {
+    if (!tasks) return [];
+    const statusCounts = {};
+    tasks.forEach(t => {
+      const s = t.submitted ? (t.status || 'AVAILABLE') : 'PENDING';
+      statusCounts[s] = (statusCounts[s] || 0) + 1;
+    });
+    const colors = { AVAILABLE: '#10b981', PENDING: '#f59e0b', COULDNT_LOCATE: '#ef4444', OBSOLETE_UNSERVICEABLE: '#8b5cf6', RELOCATED: '#06b6d4' };
+    return Object.entries(statusCounts).map(([label, value]) => ({
+      label: label.replace(/_/g, ' '),
+      value,
+      color: colors[label] || '#7c5cfc',
+    }));
   }, [tasks]);
 
   return (
@@ -125,19 +195,27 @@ export default function VerifierDashboard() {
         <p>Your assigned verification tasks</p>
       </div>
 
-      <div className="grid-3" style={{ marginBottom: 32 }}>
-        <div className="stat-card primary">
-          <div className="stat-value">{tasks?.length || 0}</div>
-          <div className="stat-label">Total Tasks</div>
+      {/* Analytics Section */}
+      <div style={{ display: 'flex', gap: 24, marginBottom: 32, flexWrap: 'wrap' }}>
+        <div className="grid-3" style={{ flex: 2, minWidth: 300 }}>
+          <div className="stat-card primary">
+            <div className="stat-value">{tasks?.length || 0}</div>
+            <div className="stat-label">Total Tasks</div>
+          </div>
+          <div className="stat-card accent">
+            <div className="stat-value">{pending}</div>
+            <div className="stat-label">Pending</div>
+          </div>
+          <div className="stat-card secondary">
+            <div className="stat-value">{done}</div>
+            <div className="stat-label">Completed</div>
+          </div>
         </div>
-        <div className="stat-card accent">
-          <div className="stat-value">{pending}</div>
-          <div className="stat-label">Pending</div>
-        </div>
-        <div className="stat-card secondary">
-          <div className="stat-value">{done}</div>
-          <div className="stat-label">Completed</div>
-        </div>
+        {statusBreakdown.length > 0 && (
+          <div className="glass-card" style={{ flex: 1, minWidth: 220, display: 'flex', justifyContent: 'center', alignItems: 'center', padding: 20 }}>
+            <DonutChart data={statusBreakdown} size={160} strokeWidth={24} title="Verification Status" />
+          </div>
+        )}
       </div>
 
       <div className="glass-card">
@@ -223,7 +301,7 @@ export default function VerifierDashboard() {
                       <td>#{t.id}</td>
                       <td style={{ fontFamily: 'monospace', fontWeight: 500 }}>{item?.assetTagNumber || '—'}</td>
                       <td>{item?.assetName || '—'}</td>
-                      <td>{item?.presentLocation || item?.assetLocation || '—'}</td>
+                      <td>{item?.assetLocation || '—'}</td>
                       <td>{t.status ? <StatusBadge status={t.status} /> : item?.status ? <StatusBadge status={item.status} /> : '—'}</td>
                       <td>{t.submitted ? '✅' : '⏳'}</td>
                       <td>
@@ -255,22 +333,69 @@ export default function VerifierDashboard() {
               <label>Select Cycle</label>
               <select value={signingCycleId} onChange={(e) => setSigningCycleId(e.target.value)} className="input-field" style={{ marginBottom: 16 }}>
                 <option value="">-- Select Cycle --</option>
-                {uniqueCycles.map(id => (
-                  <option key={id} value={id}>Cycle #{id}</option>
-                ))}
+                {uniqueCycles.map(id => {
+                  const cycle = cycleMap.get(id);
+                  return (
+                    <option key={id} value={id}>
+                      {cycle ? `${cycle.name} (${cycle.department})` : `Cycle #${id}`}
+                    </option>
+                  );
+                })}
               </select>
             </div>
 
-            <div style={{ border: '2px dashed var(--border)', borderRadius: 8, background: '#fff' }}>
-              <SignatureCanvas 
-                ref={sigPad} 
-                penColor="black"
-                canvasProps={{ width: 560, height: 200, className: 'sigCanvas' }} 
-              />
+            <div style={{ display: 'flex', gap: 10, marginBottom: 16 }}>
+              <button 
+                className={`btn btn-sm ${signatureMethod === 'draw' ? 'btn-primary' : 'btn-ghost'}`}
+                onClick={() => setSignatureMethod('draw')}
+              >
+                Draw Signature
+              </button>
+              <button 
+                className={`btn btn-sm ${signatureMethod === 'upload' ? 'btn-primary' : 'btn-ghost'}`}
+                onClick={() => setSignatureMethod('upload')}
+              >
+                Upload Image
+              </button>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
-              <button className="btn btn-ghost btn-sm" onClick={() => sigPad.current.clear()}>Clear Signature</button>
-            </div>
+
+            {signatureMethod === 'draw' ? (
+              <>
+                <div style={{ border: '2px dashed var(--border-glass)', borderRadius: 8, background: '#fff' }}>
+                  <SignatureCanvas 
+                    ref={sigPad} 
+                    penColor="black"
+                    canvasProps={{ width: 560, height: 200, className: 'sigCanvas' }} 
+                  />
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
+                  <button className="btn btn-ghost btn-sm" onClick={() => sigPad.current.clear()}>Clear Signature</button>
+                </div>
+              </>
+            ) : (
+              <div style={{ padding: 20, border: '1px dashed var(--border-glass)', borderRadius: 8, textAlign: 'center' }}>
+                <input 
+                  type="file" 
+                  accept="image/*"
+                  onChange={(e) => {
+                    const file = e.target.files[0];
+                    if (file) {
+                      const reader = new FileReader();
+                      reader.onloadend = () => {
+                        setUploadedSignatureUrl(reader.result);
+                      };
+                      reader.readAsDataURL(file);
+                    }
+                  }}
+                  style={{ marginBottom: 10 }}
+                />
+                {uploadedSignatureUrl && (
+                  <div>
+                    <img src={uploadedSignatureUrl} alt="Signature Preview" style={{ maxHeight: 150, marginTop: 10 }} />
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="modal-actions" style={{ marginTop: 24 }}>
               <button className="btn btn-secondary" onClick={() => setShowSignModal(false)}>Cancel</button>

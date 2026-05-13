@@ -3,10 +3,12 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import * as inventoryApi from '../../api/inventoryApi';
 import api from '../../api/axiosInstance';
 import { DEPARTMENTS } from '../../constants/departments';
+import { ASSET_CATEGORIES, getCategoryLabel } from '../../constants/categories';
 import StatusBadge from '../../components/StatusBadge';
 
 export default function ManageInventory() {
   const [filterDept, setFilterDept] = useState('');
+  const [filterCategory, setFilterCategory] = useState('');
   const [filterUnassigned, setFilterUnassigned] = useState(false);
   const [assigningId, setAssigningId] = useState(null);
   const [selectedCustodian, setSelectedCustodian] = useState('');
@@ -23,6 +25,13 @@ export default function ManageInventory() {
     queryFn: () => api.get('/users/role/CUSTODIAN').then(r => r.data).catch(() => []),
   });
 
+  // Fetch active departments
+  const { data: activeDepts } = useQuery({
+    queryKey: ['active-departments'],
+    queryFn: () => inventoryApi.getActiveDepartments().then(r => r.data),
+  });
+  const activeSet = useMemo(() => new Set(activeDepts || []), [activeDepts]);
+
   const assignMutation = useMutation({
     mutationFn: ({ itemId, custodianId }) => inventoryApi.assignCustodian(itemId, { custodianId }),
     onSuccess: () => {
@@ -37,6 +46,7 @@ export default function ManageInventory() {
   // Filter items
   let filtered = items || [];
   if (filterDept) filtered = filtered.filter(i => i.department === filterDept);
+  if (filterCategory) filtered = filtered.filter(i => i.assetCategory === filterCategory);
   if (filterUnassigned) filtered = filtered.filter(i => !i.custodianId);
 
   const unassignedCount = (items || []).filter(i => !i.custodianId).length;
@@ -64,18 +74,9 @@ export default function ManageInventory() {
 
       {/* Stats */}
       <div className="grid-3" style={{ marginBottom: 24 }}>
-        <div className="stat-card primary">
-          <div className="stat-value">{items?.length || 0}</div>
-          <div className="stat-label">Total Items</div>
-        </div>
-        <div className="stat-card secondary">
-          <div className="stat-value">{(items?.length || 0) - unassignedCount}</div>
-          <div className="stat-label">Assigned</div>
-        </div>
-        <div className="stat-card danger">
-          <div className="stat-value">{unassignedCount}</div>
-          <div className="stat-label">Unassigned</div>
-        </div>
+        <div className="stat-card primary"><div className="stat-value">{items?.length || 0}</div><div className="stat-label">Total Items</div></div>
+        <div className="stat-card secondary"><div className="stat-value">{(items?.length || 0) - unassignedCount}</div><div className="stat-label">Assigned</div></div>
+        <div className="stat-card danger"><div className="stat-value">{unassignedCount}</div><div className="stat-label">Unassigned</div></div>
       </div>
 
       {/* Feedback */}
@@ -95,7 +96,21 @@ export default function ManageInventory() {
             <label className="form-label">Filter by Department</label>
             <select className="form-select" value={filterDept} onChange={e => setFilterDept(e.target.value)}>
               <option value="">All Departments</option>
-              {DEPARTMENTS.map(d => <option key={d} value={d}>{d}</option>)}
+              {DEPARTMENTS.map(d => {
+                const isActive = activeSet.has(d);
+                return (
+                  <option key={d} value={d} disabled={!isActive}>
+                    {d}{!isActive ? ' 🔒' : ''}
+                  </option>
+                );
+              })}
+            </select>
+          </div>
+          <div style={{ flex: 1, minWidth: 200 }}>
+            <label className="form-label">Filter by Category</label>
+            <select className="form-select" value={filterCategory} onChange={e => setFilterCategory(e.target.value)}>
+              <option value="">All Categories</option>
+              {ASSET_CATEGORIES.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}
             </select>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, paddingTop: 20 }}>
@@ -121,9 +136,11 @@ export default function ManageInventory() {
               <tr>
                 <th>Asset Tag</th>
                 <th>Name</th>
+                <th>Category</th>
+                <th>FY</th>
                 <th>Department</th>
-                <th>Indentor</th>
-                <th>Custodian</th>
+                <th>Value (₹)</th>
+                <th>Owner</th>
                 <th>Status</th>
                 <th style={{ width: 140 }}>Action</th>
               </tr>
@@ -133,8 +150,14 @@ export default function ManageInventory() {
                 <tr key={item.id}>
                   <td style={{ fontFamily: 'monospace', fontSize: 13, fontWeight: 500 }}>{item.assetTagNumber}</td>
                   <td>{item.assetName}</td>
-                  <td style={{ fontSize: 12, maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.department || '—'}</td>
-                  <td style={{ fontSize: 13 }}>{item.indentorName || '—'}</td>
+                  <td style={{ fontSize: 12 }} title={getCategoryLabel(item.assetCategory)}>
+                    {item.assetCategory || '—'}
+                  </td>
+                  <td style={{ fontSize: 12, whiteSpace: 'nowrap' }}>{item.financialYear || '—'}</td>
+                  <td style={{ fontSize: 12 }}>{item.department || '—'}</td>
+                  <td style={{ fontSize: 12, whiteSpace: 'nowrap' }}>
+                    {item.assetValue != null ? `₹${Number(item.assetValue).toLocaleString('en-IN')}` : '—'}
+                  </td>
                   <td>
                     {assigningId === item.id ? (
                       <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>

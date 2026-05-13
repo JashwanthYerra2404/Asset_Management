@@ -4,6 +4,7 @@ import * as cycleApi from '../../api/cycleApi';
 import * as verificationApi from '../../api/verificationApi';
 import * as reportApi from '../../api/reportApi';
 import StatusBadge from '../../components/StatusBadge';
+import Swal from 'sweetalert2';
 
 export default function AdminReviewReport() {
   const { cycleId } = useParams();
@@ -47,8 +48,14 @@ export default function AdminReviewReport() {
         <h3 style={{ marginBottom: 16 }}>Signatures</h3>
         <div style={{ display: 'flex', gap: 32 }}>
           <div>
-            <p style={{ fontWeight: 600, marginBottom: 8 }}>Verifier Signature</p>
-            {cycle?.verifierSignatureUrl ? (
+            <p style={{ fontWeight: 600, marginBottom: 8 }}>Verifier Signature(s)</p>
+            {cycle?.verifierSignatureUrls ? (
+              <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
+                {cycle.verifierSignatureUrls.split(',').filter(url => url).map((url, i) => (
+                  <img key={i} src={url} alt={`Verifier Signature ${i + 1}`} style={{ maxWidth: 200, border: '1px solid var(--border)', borderRadius: 8, padding: 8, background: '#fff' }} />
+                ))}
+              </div>
+            ) : cycle?.verifierSignatureUrl ? (
               <img src={cycle.verifierSignatureUrl} alt="Verifier Signature" style={{ maxWidth: 200, border: '1px solid var(--border)', borderRadius: 8, padding: 8, background: '#fff' }} />
             ) : (
               <p style={{ color: 'var(--text-muted)', fontSize: 14 }}>Not yet signed</p>
@@ -90,7 +97,17 @@ export default function AdminReviewReport() {
         <button
           className="btn btn-primary"
           style={{ fontSize: 16, padding: '14px 32px' }}
-          onClick={() => { if (window.confirm('Are you sure you want to finalize this cycle? This will lock all inventory data.')) finalizeMutation.mutate(); }}
+          onClick={() => {
+            Swal.fire({
+              title: 'Are you sure?',
+              text: 'Are you sure you want to finalize this cycle? This will lock all inventory data.',
+              icon: 'warning',
+              showCancelButton: true,
+              confirmButtonText: 'Yes, Finalize & Lock'
+            }).then((result) => {
+              if (result.isConfirmed) finalizeMutation.mutate();
+            });
+          }}
           disabled={finalizeMutation.isPending}
         >
           {finalizeMutation.isPending ? 'Finalizing...' : '🔒 Finalize & Lock'}

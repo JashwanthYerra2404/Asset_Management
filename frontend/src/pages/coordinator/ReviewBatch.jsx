@@ -7,6 +7,8 @@ import * as verificationApi from '../../api/verificationApi';
 import * as reportApi from '../../api/reportApi';
 import * as disputeApi from '../../api/disputeApi';
 import api from '../../api/axiosInstance';
+import * as userApi from '../../api/userApi';
+import Swal from 'sweetalert2';
 import StatusBadge from '../../components/StatusBadge';
 
 export default function ReviewBatch() {
@@ -14,7 +16,7 @@ export default function ReviewBatch() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { user } = useAuth();
-  const [selectedVerifier, setSelectedVerifier] = useState('');
+  const [selectedVerifiers, setSelectedVerifiers] = useState([]);
   const [assignError, setAssignError] = useState('');
   const [resolveText, setResolveText] = useState({});
 
@@ -23,7 +25,20 @@ export default function ReviewBatch() {
   const { data: completion } = useQuery({ queryKey: ['completion', cycleId], queryFn: () => verificationApi.getCompletion(cycleId).then(r => r.data).catch(() => ({ completionPercentage: 0 })) });
   const { data: disputes } = useQuery({ queryKey: ['disputes', cycleId], queryFn: () => disputeApi.getByCycle(cycleId).then(r => r.data).catch(() => []) });
 
+  // Check if HOD exists for this cycle's department
+  const { data: hodCheck } = useQuery({
+    queryKey: ['hod-check', cycle?.department],
+    queryFn: () => cycleApi.checkHod(cycle.department).then(r => r.data),
+    enabled: !!cycle?.department && cycle?.status === 'IN_PROGRESS',
+  });
+  const hasHod = hodCheck?.exists ?? true; // default to true while loading
+
   const hasOpenDisputes = disputes?.some(d => d.status === 'OPEN');
+  const hasVerifierSignature = !!cycle?.verifierSignatureUrl;
+  const allCustodiansResponded = tasks?.length > 0 && tasks.every(t => t.custodianAccepted !== null);
+  const canSubmit = !hasOpenDisputes && hasHod && hasVerifierSignature && allCustodiansResponded;
+  const canDownloadPdf = hasVerifierSignature && allCustodiansResponded;
+  const [submitError, setSubmitError] = useState('');
 
   const { data: inventoryItems } = useQuery({
     queryKey: ['inventory', cycle?.department],
@@ -35,11 +50,11 @@ export default function ReviewBatch() {
   const { data: verifiers } = useQuery({
     queryKey: ['verifiers'],
     queryFn: () => api.get('/users/role/VERIFIER').then(r => r.data).catch(() => []),
-    enabled: cycle?.status === 'DRAFT',
+    enabled: !!cycle,
   });
 
   const assignMutation = useMutation({
-    mutationFn: () => cycleApi.assignAndStart(cycleId, Number(selectedVerifier)),
+    mutationFn: () => cycleApi.assignAndStart(cycleId, selectedVerifiers.map(v => v.id)),
     onSuccess: () => {
       queryClient.invalidateQueries(['cycle', cycleId]);
       queryClient.invalidateQueries(['tasks', cycleId]);
@@ -50,7 +65,8 @@ export default function ReviewBatch() {
 
   const submitMutation = useMutation({
     mutationFn: () => cycleApi.submitToHod(cycleId),
-    onSuccess: () => queryClient.invalidateQueries(['cycle', cycleId]),
+    onSuccess: () => { setSubmitError(''); queryClient.invalidateQueries(['cycle', cycleId]); },
+    onError: (err) => setSubmitError(err.response?.data?.error || 'Failed to submit to HOD'),
   });
 
   const deleteMutation = useMutation({
@@ -72,7 +88,7 @@ export default function ReviewBatch() {
     try {
       const { data } = await reportApi.downloadPdf(cycleId);
       const url = window.URL.createObjectURL(new Blob([data]));
-      const link = document.createElement('a'); link.href = url; link.download = `report-${cycleId}.pdf`; link.click();
+      const link = document.createElement('a'); link.href = url; link.download = `report-${cycle?.name || cycleId}.pdf`; link.click();
     } catch (e) { alert('Failed to download PDF'); }
   };
 
@@ -86,23 +102,79 @@ export default function ReviewBatch() {
           </div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
             <StatusBadge status={cycle?.status} />
-            {cycle?.status !== 'DRAFT' && <button className="btn btn-ghost" onClick={handleDownloadPdf}>📄 PDF</button>}
+            {cycle?.status !== 'DRAFT' && (
+              <div style={{ position: 'relative' }}>
+                <button
+                  className="btn btn-ghost"
+                  onClick={handleDownloadPdf}
+                  disabled={!canDownloadPdf}
+                  title={!canDownloadPdf ? 'Awaiting completion of all reviews' : 'Download PDF Report'}
+                >
+                  📄 PDF
+                </button>
+                {!canDownloadPdf && (
+                  <span style={{ fontSize: 10, color: 'var(--accent)', position: 'absolute', bottom: -16, left: 0, right: 0, textAlign: 'center', whiteSpace: 'nowrap' }}>
+                    {!hasVerifierSignature ? 'Awaiting verifier signature' : 'Awaiting custodian review'}
+                  </span>
+                )}
+              </div>
+            )}
             {cycle?.status === 'IN_PROGRESS' && (
               <div style={{ position: 'relative' }}>
                 <button 
                   className="btn btn-primary" 
                   onClick={() => submitMutation.mutate()} 
-                  disabled={submitMutation.isPending || hasOpenDisputes}
+                  disabled={submitMutation.isPending || !canSubmit}
                 >
                   Submit to HOD
                 </button>
-                {hasOpenDisputes && <span style={{ fontSize: 11, color: 'var(--danger)', position: 'absolute', bottom: -18, left: 0, right: 0, textAlign: 'center' }}>Resolve disputes first</span>}
+                {!canSubmit && (
+                  <span style={{ fontSize: 11, color: 'var(--danger)', position: 'absolute', bottom: -18, left: 0, right: 0, textAlign: 'center', whiteSpace: 'nowrap' }}>
+                    {hasOpenDisputes ? 'Resolve disputes first' : 
+                     !hasHod ? 'No HOD for this dept' : 
+                     !hasVerifierSignature ? 'Awaiting signature' : 
+                     'Awaiting custodian review'}
+                  </span>
+                )}
               </div>
             )}
-            <button className="btn btn-danger btn-sm" onClick={() => { if (window.confirm('Delete this cycle? This will delete all associated verification tasks as well.')) deleteMutation.mutate(); }}>Delete Cycle</button>
+            <button className="btn btn-danger btn-sm" onClick={() => {
+              Swal.fire({
+                title: 'Are you sure?',
+                text: 'Delete this cycle? This will delete all associated verification tasks as well.',
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonText: 'Yes, delete it'
+              }).then((result) => {
+                if (result.isConfirmed) deleteMutation.mutate();
+              });
+            }}>Delete Cycle</button>
           </div>
         </div>
       </div>
+
+      {/* Warning: No HOD for department */}
+      {!hasHod && cycle?.status === 'IN_PROGRESS' && (
+        <div className="glass-card" style={{ marginBottom: 16, borderLeft: '4px solid var(--danger)', background: 'rgba(239,68,68,0.06)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <span style={{ fontSize: 24 }}>⚠️</span>
+            <div>
+              <p style={{ margin: 0, fontWeight: 600, color: 'var(--danger)' }}>No HOD found for "{cycle?.department}"</p>
+              <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--text-muted)' }}>Please ask the Admin to create an HOD user for this department before forwarding the cycle.</p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Submit error feedback */}
+      {submitError && (
+        <div className="glass-card" style={{ marginBottom: 16, borderLeft: '4px solid var(--danger)', background: 'rgba(239,68,68,0.06)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ color: 'var(--danger)', fontSize: 14 }}>❌ {submitError}</span>
+            <button onClick={() => setSubmitError('')} style={{ background: 'none', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', fontSize: 16 }}>✕</button>
+          </div>
+        </div>
+      )}
 
       {/* DRAFT: Show Assign Verifier panel */}
       {cycle?.status === 'DRAFT' && (
@@ -114,27 +186,54 @@ export default function ReviewBatch() {
             Select a verifier to assign all items in <strong>{cycle?.department}</strong> for verification. This will create one task per inventory item and start the cycle.
           </p>
 
-          <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', flexWrap: 'wrap' }}>
             <div style={{ flex: 1, minWidth: 240 }}>
-              <label className="form-label">Verifier</label>
+              <label className="form-label">Add Verifiers</label>
               <select
                 className="form-select"
-                value={selectedVerifier}
-                onChange={e => setSelectedVerifier(e.target.value)}
+                value=""
+                onChange={e => {
+                  const val = e.target.value;
+                  if (!val) return;
+                  const verifier = verifiers.find(v => v.id === Number(val));
+                  if (verifier && !selectedVerifiers.some(sv => sv.id === verifier.id)) {
+                    setSelectedVerifiers([...selectedVerifiers, verifier]);
+                  }
+                }}
               >
-                <option value="">Select a verifier</option>
+                <option value="">Select verifiers to add...</option>
                 {(verifiers || []).map(v => (
                   <option key={v.id} value={v.id}>
                     {v.fullName || v.username} {v.department ? `(${v.department})` : ''}
                   </option>
                 ))}
               </select>
+
+              {selectedVerifiers.length > 0 && (
+                <div style={{ marginTop: 12, display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  {selectedVerifiers.map(v => (
+                    <div key={v.id} style={{ 
+                      display: 'flex', alignItems: 'center', gap: 8, 
+                      padding: '4px 10px', background: 'var(--primary-light)', 
+                      borderRadius: 20, fontSize: 13, color: 'var(--primary)' 
+                    }}>
+                      <span>{v.fullName || v.username}</span>
+                      <button 
+                        onClick={() => setSelectedVerifiers(selectedVerifiers.filter(sv => sv.id !== v.id))}
+                        style={{ border: 'none', background: 'none', color: 'inherit', cursor: 'pointer', fontWeight: 'bold', padding: 0 }}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
             <button
               className="btn btn-primary"
-              disabled={!selectedVerifier || assignMutation.isPending}
+              disabled={selectedVerifiers.length === 0 || assignMutation.isPending}
               onClick={() => assignMutation.mutate()}
-              style={{ marginBottom: 0 }}
+              style={{ marginTop: 28 }}
             >
               {assignMutation.isPending ? 'Assigning...' : '🚀 Assign & Start'}
             </button>
@@ -178,6 +277,7 @@ export default function ReviewBatch() {
                   <th>Task ID</th>
                   <th>Asset Tag</th>
                   <th>Name</th>
+                  <th>Verifier</th>
                   <th>Remarks</th>
                   <th>Submitted</th>
                   <th>Custodian Status</th>
@@ -191,11 +291,17 @@ export default function ReviewBatch() {
                       <td>#{t.id}</td>
                       <td style={{ fontFamily: 'monospace', fontWeight: 500 }}>{item?.assetTagNumber || `Item #${t.inventoryItemId}`}</td>
                       <td>{item?.assetName || '—'}</td>
+                      <td>
+                        {(() => {
+                          const v = verifiers?.find(v => v.id === t.verifierId);
+                          return v ? v.fullName || v.username : `Verifier #${t.verifierId}`;
+                        })()}
+                      </td>
                       <td style={{ maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis' }}>{t.remarks || '—'}</td>
                       <td>{t.submitted ? '✅' : '⏳'}</td>
                       <td>
                         <div style={{ display: 'flex', flexDirection: 'column' }}>
-                          <span style={{ fontSize: 13, fontWeight: 500 }}>{item?.indentorName || 'Unknown'}</span>
+                          <span style={{ fontSize: 13, fontWeight: 500 }}>{item?.department || 'Unknown'}</span>
                           <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                             {t.custodianAccepted === true ? '✅ Accepted' : t.custodianAccepted === false ? '❌ Rejected' : '⏳ Pending'}
                           </span>

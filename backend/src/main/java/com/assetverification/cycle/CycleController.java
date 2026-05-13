@@ -17,7 +17,7 @@ public class CycleController {
     }
 
     @GetMapping
-    @PreAuthorize("hasAnyRole('ADMIN','COORDINATOR','HOD')")
+    @PreAuthorize("hasAnyRole('ADMIN','COORDINATOR','HOD','VERIFIER')")
     public ResponseEntity<List<VerificationCycle>> getAllCycles() {
         return ResponseEntity.ok(cycleService.getAllCycles());
     }
@@ -43,8 +43,11 @@ public class CycleController {
     @PutMapping("/{id}/assign-and-start")
     @PreAuthorize("hasRole('COORDINATOR')")
     public ResponseEntity<VerificationCycle> assignTasksAndStart(@PathVariable Long id,
-            @RequestBody Map<String, Long> request) {
-        return ResponseEntity.ok(cycleService.assignTasksAndStart(id, request.get("verifierId")));
+            @RequestBody Map<String, Object> request) {
+        @SuppressWarnings("unchecked")
+        List<Integer> verifierIdsRaw = (List<Integer>) request.get("verifierIds");
+        List<Long> verifierIds = verifierIdsRaw.stream().map(Integer::longValue).toList();
+        return ResponseEntity.ok(cycleService.assignTasksAndStart(id, verifierIds));
     }
 
     @PutMapping("/{id}/start")
@@ -55,14 +58,27 @@ public class CycleController {
 
     @PutMapping("/{id}/submit-to-hod")
     @PreAuthorize("hasRole('COORDINATOR')")
-    public ResponseEntity<VerificationCycle> submitToHod(@PathVariable Long id) {
-        return ResponseEntity.ok(cycleService.submitToHod(id));
+    public ResponseEntity<?> submitToHod(@PathVariable Long id) {
+        try {
+            return ResponseEntity.ok(cycleService.submitToHod(id));
+        } catch (RuntimeException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    @GetMapping("/check-hod/{department}")
+    @PreAuthorize("hasAnyRole('COORDINATOR','ADMIN')")
+    public ResponseEntity<?> checkHodForDepartment(@PathVariable String department) {
+        boolean exists = cycleService.hasHodForDepartment(department);
+        return ResponseEntity.ok(Map.of("exists", exists, "department", department));
     }
 
     @PutMapping("/{id}/verifier-submit")
     @PreAuthorize("hasRole('VERIFIER')")
-    public ResponseEntity<VerificationCycle> submitByVerifier(@PathVariable Long id, @RequestBody Map<String, String> payload) {
-        return ResponseEntity.ok(cycleService.submitByVerifier(id, payload.get("signature")));
+    public ResponseEntity<VerificationCycle> submitByVerifier(@PathVariable Long id, @RequestBody Map<String, Object> payload) {
+        String signature = (String) payload.get("signature");
+        Long verifierId = Long.valueOf(payload.get("verifierId").toString());
+        return ResponseEntity.ok(cycleService.submitByVerifier(id, verifierId, signature));
     }
 
     @PutMapping("/{id}/complete")

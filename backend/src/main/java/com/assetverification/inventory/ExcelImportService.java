@@ -10,9 +10,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.InputStream;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Optional;
+import java.util.*;
 
 @Service
 public class ExcelImportService {
@@ -25,62 +23,137 @@ public class ExcelImportService {
         this.userRepository = userRepository;
     }
 
+    /**
+     * Expected Excel columns (header-driven, order-independent):
+     * Asset Tag | Asset Name | Asset Category | Financial Year | Supplier Name |
+     * PO Number | PO Date | Invoice Number | Invoice Date | Asset Value |
+     * Asset Department | Asset Owner | Asset Location | Status | Comments
+     */
     public List<InventoryItem> importFromExcel(MultipartFile file) throws Exception {
         List<InventoryItem> importedItems = new ArrayList<>();
         try (InputStream is = file.getInputStream(); Workbook workbook = new XSSFWorkbook(is)) {
             Sheet sheet = workbook.getSheetAt(0);
-            int headerRowCount = findHeaderRow(sheet);
-            for (int i = headerRowCount + 1; i <= sheet.getLastRowNum(); i++) {
-                Row row = sheet.getRow(i);
-                if (row == null)
-                    continue;
-                String assetTagNumber = getCellStringValue(row.getCell(1));
-                if (assetTagNumber == null || assetTagNumber.isEmpty())
-                    continue;
+            int headerRowIdx = findHeaderRow(sheet);
+            Row headerRow = sheet.getRow(headerRowIdx);
+            if (headerRow == null) throw new RuntimeException("Could not find header row in the Excel file.");
 
-                // Normalize department (handles short-forms like CSE, CHEM ENG, etc.)
-                String rawDepartment = getCellStringValue(row.getCell(5));
+            // Build a map of normalized header name → column index
+            Map<String, Integer> colMap = new LinkedHashMap<>();
+            for (Cell cell : headerRow) {
+                String val = getCellStringValue(cell);
+                if (val != null && !val.isEmpty()) {
+                    colMap.put(val.toLowerCase().trim(), cell.getColumnIndex());
+                }
+            }
+
+            for (int i = headerRowIdx + 1; i <= sheet.getLastRowNum(); i++) {
+                Row row = sheet.getRow(i);
+                if (row == null) continue;
+
+                String assetTag = getCol(row, colMap, "asset tag", "asset tag number");
+                if (assetTag == null || assetTag.isEmpty()) continue;
+
+                String assetName = getCol(row, colMap, "asset name", "asset na");
+                String rawCategory = getCol(row, colMap, "asset category", "asset ca", "category");
+                String financialYear = getCol(row, colMap, "financial year", "financia", "fy");
+                String supplierName = getCol(row, colMap, "supplier name", "supplier", "supplie");
+                String poNumber = getCol(row, colMap, "po number", "po num", "po numb");
+                String poDate = getCol(row, colMap, "po date");
+                String invoiceNumber = getCol(row, colMap, "invoice number", "invoice n");
+                String invoiceDate = getCol(row, colMap, "invoice date", "invoice d");
+                String assetValueStr = getCol(row, colMap, "asset value", "asset va", "value");
+                String rawDepartment = getCol(row, colMap, "asset department", "asset de", "dept", "department");
+                String assetOwner = getCol(row, colMap, "asset owner", "asset ow", "owner");
+                String assetLocation = getCol(row, colMap, "asset location", "asset lo", "location");
+                String rawStatus = getCol(row, colMap, "status");
+                String comments = getCol(row, colMap, "comments", "comme");
+
+                // Normalize department
                 String normalizedDepartment = DepartmentConstants.normalize(rawDepartment);
 
-                // Auto-match indentor (custodian) by full name
-                String indentorName = getCellStringValue(row.getCell(7));
+                // Normalize asset category
+                String normalizedCategory = AssetCategoryConstants.normalize(rawCategory);
+
+                // Parse asset value
+                Double assetValue = null;
+                if (assetValueStr != null && !assetValueStr.isEmpty()) {
+                    try {
+                        assetValue = Double.parseDouble(assetValueStr.replace(",", ""));
+                    } catch (NumberFormatException ignored) {}
+                }
+
+                // Auto-match owner (custodian) by full name
                 Long custodianId = null;
-                if (indentorName != null && !indentorName.isEmpty()) {
-                    Optional<User> custodian = userRepository.findByFullNameIgnoreCase(indentorName);
+                if (assetOwner != null && !assetOwner.isEmpty()) {
+                    Optional<User> custodian = userRepository.findByFullNameIgnoreCase(assetOwner);
                     if (custodian.isPresent()) {
                         custodianId = custodian.get().getId();
                     }
                 }
 
+                // Parse status
+                ItemStatus itemStatus = ItemStatus.NOT_VERIFIED;
+                if (rawStatus != null && !rawStatus.isEmpty()) {
+                    try {
+                        itemStatus = ItemStatus.valueOf(rawStatus.trim());
+                    } catch (IllegalArgumentException ignored) {
+                        // Try common mappings
+                        String s = rawStatus.trim().toLowerCase();
+                        if (s.contains("verified") && !s.contains("un")) {
+                            itemStatus = ItemStatus.Verified;
+                        } else if (s.contains("unverified") || s.contains("un-verified")) {
+                            itemStatus = ItemStatus.UnVerified;
+                        }
+                    }
+                }
+
                 InventoryItem item = InventoryItem.builder()
-                        .serialNumber(getCellIntValue(row.getCell(0)))
-                        .assetTagNumber(assetTagNumber)
-                        .assetName(getCellStringValue(row.getCell(2)))
-                        .totalQty(getCellIntValue(row.getCell(3)))
-                        .supplierName(getCellStringValue(row.getCell(4)))
+                        .assetTagNumber(assetTag)
+                        .assetName(assetName)
+                        .assetCategory(normalizedCategory)
+                        .financialYear(financialYear)
+                        .supplierName(supplierName)
+                        .poNumber(poNumber)
+                        .poDate(poDate)
+                        .invoiceNumber(invoiceNumber)
+                        .invoiceDate(invoiceDate)
+                        .assetValue(assetValue)
                         .department(normalizedDepartment)
-                        .fundsFrom(getCellStringValue(row.getCell(6)))
-                        .indentorName(indentorName)
-                        .poNumber(getCellStringValue(row.getCell(8)))
-                        .assetLocation(getCellStringValue(row.getCell(9)))
-                        .warrantyDetails(getCellStringValue(row.getCell(10)))
-                        .presentLocation(getCellStringValue(row.getCell(11)))
-                        .verificationRemarks(getCellStringValue(row.getCell(12)))
-                        .comments(getCellStringValue(row.getCell(13)))
-                        .status(ItemStatus.NOT_VERIFIED)
+                        .assetLocation(assetLocation)
+                        .status(itemStatus)
+                        .comments(comments)
                         .custodianId(custodianId)
                         .build();
+
                 importedItems.add(inventoryRepository.save(item));
             }
         }
         return importedItems;
     }
 
+    /**
+     * Flexible column lookup: tries each candidate header prefix against the colMap keys.
+     */
+    private String getCol(Row row, Map<String, Integer> colMap, String... candidates) {
+        for (String candidate : candidates) {
+            // Exact match first
+            if (colMap.containsKey(candidate)) {
+                return getCellStringValue(row.getCell(colMap.get(candidate)));
+            }
+            // Prefix match
+            for (Map.Entry<String, Integer> entry : colMap.entrySet()) {
+                if (entry.getKey().startsWith(candidate)) {
+                    return getCellStringValue(row.getCell(entry.getValue()));
+                }
+            }
+        }
+        return null;
+    }
+
     private int findHeaderRow(Sheet sheet) {
         for (int i = 0; i <= Math.min(5, sheet.getLastRowNum()); i++) {
             Row row = sheet.getRow(i);
-            if (row == null)
-                continue;
+            if (row == null) continue;
             for (Cell cell : row) {
                 String value = getCellStringValue(cell);
                 if (value != null && value.toLowerCase().contains("asset tag"))
@@ -91,14 +164,13 @@ public class ExcelImportService {
     }
 
     private String getCellStringValue(Cell cell) {
-        if (cell == null)
-            return null;
+        if (cell == null) return null;
         switch (cell.getCellType()) {
             case STRING:
                 return cell.getStringCellValue().trim();
             case NUMERIC:
                 if (DateUtil.isCellDateFormatted(cell))
-                    return cell.getLocalDateTimeCellValue().toString();
+                    return cell.getLocalDateTimeCellValue().toLocalDate().toString();
                 double numVal = cell.getNumericCellValue();
                 if (numVal == Math.floor(numVal))
                     return String.valueOf((long) numVal);
@@ -108,21 +180,5 @@ public class ExcelImportService {
             default:
                 return null;
         }
-    }
-
-    private Integer getCellIntValue(Cell cell) {
-        if (cell == null)
-            return null;
-        try {
-            if (cell.getCellType() == CellType.NUMERIC)
-                return (int) cell.getNumericCellValue();
-            if (cell.getCellType() == CellType.STRING) {
-                String val = cell.getStringCellValue().trim();
-                if (!val.isEmpty())
-                    return Integer.parseInt(val);
-            }
-        } catch (NumberFormatException ignored) {
-        }
-        return null;
     }
 }

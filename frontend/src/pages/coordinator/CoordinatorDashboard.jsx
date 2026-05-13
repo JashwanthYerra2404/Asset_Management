@@ -1,7 +1,11 @@
+import { useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
+import Swal from 'sweetalert2';
 import * as cycleApi from '../../api/cycleApi';
 import StatusBadge from '../../components/StatusBadge';
+import DonutChart from '../../components/charts/DonutChart';
+import BarChart from '../../components/charts/BarChart';
 
 export default function CoordinatorDashboard() {
   const queryClient = useQueryClient();
@@ -13,14 +17,60 @@ export default function CoordinatorDashboard() {
   });
 
   const handleDelete = (id) => {
-    if (window.confirm('Are you sure you want to delete this cycle? This will delete all associated verification tasks as well.')) {
-      deleteMutation.mutate(id);
-    }
+    Swal.fire({
+      title: 'Are you sure?',
+      text: 'Are you sure you want to delete this cycle? This will delete all associated verification tasks as well.',
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonText: 'Yes, delete it'
+    }).then((result) => {
+      if (result.isConfirmed) {
+        deleteMutation.mutate(id);
+      }
+    });
   };
 
+  const draft = cycles?.filter(c => c.status === 'DRAFT').length || 0;
   const active = cycles?.filter(c => c.status === 'IN_PROGRESS').length || 0;
   const pendingHod = cycles?.filter(c => c.status === 'PENDING_HOD').length || 0;
+  const pendingAdmin = cycles?.filter(c => c.status === 'PENDING_ADMIN').length || 0;
   const complete = cycles?.filter(c => c.status === 'COMPLETE').length || 0;
+
+  // Cycle status donut
+  const cycleStatusData = useMemo(() => {
+    if (!cycles || cycles.length === 0) return [];
+    return [
+      { label: 'Draft', value: draft, color: '#64748b' },
+      { label: 'In Progress', value: active, color: '#3b82f6' },
+      { label: 'Pending HOD', value: pendingHod, color: '#f59e0b' },
+      { label: 'Pending Admin', value: pendingAdmin, color: '#8b5cf6' },
+      { label: 'Complete', value: complete, color: '#10b981' },
+    ].filter(d => d.value > 0);
+  }, [cycles, draft, active, pendingHod, pendingAdmin, complete]);
+
+  // Department coverage
+  const deptCoverage = useMemo(() => {
+    if (!cycles) return [];
+    const counts = {};
+    cycles.forEach(c => {
+      if (c.department) {
+        counts[c.department] = (counts[c.department] || 0) + 1;
+      }
+    });
+    return Object.entries(counts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6)
+      .map(([label, value]) => ({ label: label.length > 30 ? label.substring(0, 27) + '...' : label, value }));
+  }, [cycles]);
+
+  // Completion rate
+  const avgCompletion = useMemo(() => {
+    if (!cycles || cycles.length === 0) return 0;
+    const activeCycles = cycles.filter(c => c.totalItems > 0);
+    if (activeCycles.length === 0) return 0;
+    const total = activeCycles.reduce((sum, c) => sum + ((c.verifiedItems || 0) / c.totalItems) * 100, 0);
+    return Math.round(total / activeCycles.length);
+  }, [cycles]);
 
   return (
     <div className="page-container fade-in">
@@ -31,11 +81,30 @@ export default function CoordinatorDashboard() {
         </div>
       </div>
 
-      <div className="grid-3" style={{ marginBottom: 32 }}>
-        <div className="stat-card primary"><div className="stat-value">{active}</div><div className="stat-label">Active Cycles</div></div>
-        <div className="stat-card accent"><div className="stat-value">{pendingHod}</div><div className="stat-label">Pending HOD</div></div>
+      {/* Stat Cards */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 16, marginBottom: 32 }}>
+        <div className="stat-card primary"><div className="stat-value">{cycles?.length || 0}</div><div className="stat-label">Total Cycles</div></div>
+        <div className="stat-card" style={{ background: 'linear-gradient(135deg, rgba(59,130,246,0.12), rgba(59,130,246,0.04))' }}><div className="stat-value">{active}</div><div className="stat-label">In Progress</div></div>
+        <div className="stat-card accent"><div className="stat-value">{pendingHod + pendingAdmin}</div><div className="stat-label">Awaiting Approval</div></div>
         <div className="stat-card secondary"><div className="stat-value">{complete}</div><div className="stat-label">Completed</div></div>
+        <div className="stat-card" style={{ background: 'linear-gradient(135deg, rgba(16,185,129,0.12), rgba(16,185,129,0.04))' }}><div className="stat-value">{avgCompletion}%</div><div className="stat-label">Avg Completion</div></div>
       </div>
+
+      {/* Analytics Charts */}
+      {(cycleStatusData.length > 0 || deptCoverage.length > 0) && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 24, marginBottom: 32 }}>
+          {cycleStatusData.length > 0 && (
+            <div className="glass-card" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', padding: '24px 16px' }}>
+              <DonutChart data={cycleStatusData} size={170} strokeWidth={24} title="Cycle Status" />
+            </div>
+          )}
+          {deptCoverage.length > 0 && (
+            <div className="glass-card" style={{ padding: '24px 16px' }}>
+              <BarChart data={deptCoverage} title="Cycles by Department" />
+            </div>
+          )}
+        </div>
+      )}
 
       <div className="glass-card">
         <h3 style={{ marginBottom: 16 }}>All Cycles</h3>

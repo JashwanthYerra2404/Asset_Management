@@ -2,6 +2,7 @@ import { useState, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import SignatureCanvas from 'react-signature-canvas';
+import Swal from 'sweetalert2';
 import * as cycleApi from '../../api/cycleApi';
 import * as verificationApi from '../../api/verificationApi';
 import * as reportApi from '../../api/reportApi';
@@ -13,6 +14,8 @@ export default function ApproveReport() {
   const queryClient = useQueryClient();
   const sigPad = useRef({});
   const [showSignModal, setShowSignModal] = useState(false);
+  const [signatureMethod, setSignatureMethod] = useState('draw');
+  const [uploadedSignatureUrl, setUploadedSignatureUrl] = useState('');
 
   const { data: cycle } = useQuery({ queryKey: ['cycle', cycleId], queryFn: () => cycleApi.getById(cycleId).then(r => r.data) });
   const { data: tasks } = useQuery({ queryKey: ['tasks', cycleId], queryFn: () => verificationApi.getByCycle(cycleId).then(r => r.data) });
@@ -34,11 +37,20 @@ export default function ApproveReport() {
   };
 
   const handleSignAndApprove = () => {
-    if (sigPad.current.isEmpty()) {
-      alert('Please provide your signature before approving.');
-      return;
+    let signatureBase64 = '';
+    if (signatureMethod === 'draw') {
+      if (sigPad.current.isEmpty()) {
+        alert('Please provide your signature before approving.');
+        return;
+      }
+      signatureBase64 = sigPad.current.getCanvas().toDataURL('image/png');
+    } else {
+      if (!uploadedSignatureUrl) {
+        alert('Please upload a signature image before approving.');
+        return;
+      }
+      signatureBase64 = uploadedSignatureUrl;
     }
-    const signatureBase64 = sigPad.current.getCanvas().toDataURL('image/png');
     approveMutation.mutate(signatureBase64);
   };
 
@@ -80,10 +92,20 @@ export default function ApproveReport() {
 
       <div className="glass-card">
         <h3 style={{ marginBottom: 16 }}>Decision</h3>
-        <p style={{ color: 'var(--text-muted)', marginBottom: 20, fontSize: 14 }}>Approving will send the report to the Admin for final sign-off. Your e-signature is required. Sending for review returns the cycle to the coordinator.</p>
+        <p style={{ color: 'var(--text-muted)', marginBottom: 20, fontSize: 14 }}>Approving will send the report to the Admin for final sign-off. Your e-signature is required. Rejecting will fully restart the cycle — all verification data will be cleared and the coordinator will need to re-assign verifiers.</p>
         <div style={{ display: 'flex', gap: 12 }}>
           <button className="btn btn-secondary" style={{ fontSize: 16, padding: '14px 32px' }} onClick={handleApproveClick} disabled={approveMutation.isPending}>✅ Approve & Send to Admin</button>
-          <button className="btn btn-danger" onClick={() => recheckMutation.mutate()} disabled={recheckMutation.isPending}>↩ Send for Review</button>
+          <button className="btn btn-danger" onClick={() => {
+            Swal.fire({
+              title: 'Are you sure?',
+              text: 'This will fully restart the cycle. All verification tasks will be deleted and the coordinator will need to start fresh.',
+              icon: 'warning',
+              showCancelButton: true,
+              confirmButtonText: 'Yes, Reject & Restart'
+            }).then((result) => {
+              if (result.isConfirmed) recheckMutation.mutate();
+            });
+          }} disabled={recheckMutation.isPending}>↩ Reject & Restart Cycle</button>
         </div>
       </div>
 
@@ -93,16 +115,58 @@ export default function ApproveReport() {
             <h2>Sign & Send to Admin</h2>
             <p style={{ marginBottom: 16 }}>Please provide your e-signature below to approve this verification cycle and forward it to the Admin for final sign-off. Your signature will be embedded in the final PDF report.</p>
 
-            <div style={{ border: '2px dashed var(--border)', borderRadius: 8, background: '#fff' }}>
-              <SignatureCanvas
-                ref={sigPad}
-                penColor="black"
-                canvasProps={{ width: 560, height: 200, className: 'sigCanvas' }}
-              />
+            <div style={{ display: 'flex', gap: 10, marginBottom: 16 }}>
+              <button 
+                className={`btn btn-sm ${signatureMethod === 'draw' ? 'btn-primary' : 'btn-ghost'}`}
+                onClick={() => setSignatureMethod('draw')}
+              >
+                Draw Signature
+              </button>
+              <button 
+                className={`btn btn-sm ${signatureMethod === 'upload' ? 'btn-primary' : 'btn-ghost'}`}
+                onClick={() => setSignatureMethod('upload')}
+              >
+                Upload Image
+              </button>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
-              <button className="btn btn-ghost btn-sm" onClick={() => sigPad.current.clear()}>Clear Signature</button>
-            </div>
+
+            {signatureMethod === 'draw' ? (
+              <>
+                <div style={{ border: '2px dashed var(--border-glass)', borderRadius: 8, background: '#fff' }}>
+                  <SignatureCanvas
+                    ref={sigPad}
+                    penColor="black"
+                    canvasProps={{ width: 560, height: 200, className: 'sigCanvas' }}
+                  />
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
+                  <button className="btn btn-ghost btn-sm" onClick={() => sigPad.current.clear()}>Clear Signature</button>
+                </div>
+              </>
+            ) : (
+              <div style={{ padding: 20, border: '1px dashed var(--border-glass)', borderRadius: 8, textAlign: 'center' }}>
+                <input 
+                  type="file" 
+                  accept="image/*"
+                  onChange={(e) => {
+                    const file = e.target.files[0];
+                    if (file) {
+                      const reader = new FileReader();
+                      reader.onloadend = () => {
+                        setUploadedSignatureUrl(reader.result);
+                      };
+                      reader.readAsDataURL(file);
+                    }
+                  }}
+                  style={{ marginBottom: 10 }}
+                />
+                {uploadedSignatureUrl && (
+                  <div>
+                    <img src={uploadedSignatureUrl} alt="Signature Preview" style={{ maxHeight: 150, marginTop: 10 }} />
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="modal-actions" style={{ marginTop: 24 }}>
               <button className="btn btn-secondary" onClick={() => setShowSignModal(false)}>Cancel</button>
