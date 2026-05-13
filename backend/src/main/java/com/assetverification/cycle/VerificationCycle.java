@@ -42,6 +42,10 @@ public class VerificationCycle {
     private String verifierSignatureUrl;
     @Column(name = "hod_signature_url")
     private String hodSignatureUrl;
+    @Column(name = "signed_verifiers", length = 1000)
+    private String signedVerifiers = ""; // Comma-separated list of user IDs who signed
+    @Column(name = "verifier_sig_urls", length = 3000)
+    private String verifierSignatureUrls = ""; // Comma-separated list of signature URLs
 
     public VerificationCycle() {
     }
@@ -159,5 +163,21 @@ public class VerificationCycle {
 
     public void setHodSignatureUrl(String hodSignatureUrl) {
         this.hodSignatureUrl = hodSignatureUrl;
+    }
+
+    public String getSignedVerifiers() {
+        return signedVerifiers;
+    }
+
+    public void setSignedVerifiers(String signedVerifiers) {
+        this.signedVerifiers = signedVerifiers;
+    }
+
+    public String getVerifierSignatureUrls() {
+        return verifierSignatureUrls;
+    }
+
+    public void setVerifierSignatureUrls(String verifierSignatureUrls) {
+        this.verifierSignatureUrls = verifierSignatureUrls;
     }
 }

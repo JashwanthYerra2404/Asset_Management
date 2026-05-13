@@ -1,16 +1,35 @@
 import { useForm } from 'react-hook-form';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../auth/AuthContext';
 import * as cycleApi from '../../api/cycleApi';
-import { useState } from 'react';
+import * as inventoryApi from '../../api/inventoryApi';
+import { useState, useMemo } from 'react';
 import { DEPARTMENTS } from '../../constants/departments';
 
 export default function CreateCycle() {
-  const { register, handleSubmit, formState: { errors } } = useForm();
+  const { register, handleSubmit, formState: { errors }, setValue, watch } = useForm();
   const { user } = useAuth();
   const navigate = useNavigate();
   const [error, setError] = useState('');
+
+  // Fetch active departments from uploaded inventory
+  const { data: activeDepts } = useQuery({
+    queryKey: ['active-departments'],
+    queryFn: () => inventoryApi.getActiveDepartments().then(r => r.data),
+  });
+
+  const activeSet = useMemo(() => new Set(activeDepts || []), [activeDepts]);
+
+  // Generate FY options — current year ± 5 years
+  const fyOptions = useMemo(() => {
+    const now = new Date().getFullYear();
+    const options = [];
+    for (let y = now - 5; y <= now + 2; y++) {
+      options.push(`${y}-${String(y + 1).slice(-2)}`);
+    }
+    return options.reverse();
+  }, []);
 
   const mutation = useMutation({
     mutationFn: (data) => cycleApi.create({ ...data, createdBy: user.userId }),
@@ -25,8 +44,35 @@ export default function CreateCycle() {
         <form onSubmit={handleSubmit((data) => mutation.mutate(data))}>
           <div className="form-group"><label className="form-label">Cycle Name *</label><input className="form-input" placeholder="e.g., FY 2024-25 CSE Verification" {...register('name', { required: 'Required' })} />{errors.name && <div className="form-error">{errors.name.message}</div>}</div>
           <div className="grid-2">
-            <div className="form-group"><label className="form-label">Financial Year *</label><input className="form-input" placeholder="2024-25" {...register('financialYear', { required: 'Required' })} /></div>
-            <div className="form-group"><label className="form-label">Department *</label><select className="form-select" {...register('department', { required: 'Required' })}><option value="">Select department</option>{DEPARTMENTS.map(d => <option key={d} value={d}>{d}</option>)}</select>{errors.department && <div className="form-error">{errors.department.message}</div>}</div>
+            <div className="form-group">
+              <label className="form-label">Financial Year *</label>
+              <select className="form-select" {...register('financialYear', { required: 'Required' })}>
+                <option value="">Select Financial Year</option>
+                {fyOptions.map(fy => (
+                  <option key={fy} value={fy}>{fy}</option>
+                ))}
+              </select>
+              {errors.financialYear && <div className="form-error">{errors.financialYear.message}</div>}
+            </div>
+            <div className="form-group">
+              <label className="form-label">Department *</label>
+              <select className="form-select" {...register('department', { required: 'Required' })}>
+                <option value="">Select department</option>
+                {DEPARTMENTS.map(d => {
+                  const isActive = activeSet.has(d);
+                  return (
+                    <option key={d} value={d} disabled={!isActive}
+                      style={!isActive ? { color: '#999' } : {}}
+                    >
+                      {d}{!isActive ? ' 🔒' : ''}
+                    </option>
+                  );
+                })}
+              </select>
+              {!activeDepts && <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>Loading departments...</div>}
+              {activeDepts && activeDepts.length === 0 && <div style={{ fontSize: 11, color: 'var(--accent)', marginTop: 4 }}>⚠ No departments have uploaded inventory yet.</div>}
+              {errors.department && <div className="form-error">{errors.department.message}</div>}
+            </div>
             <div className="form-group"><label className="form-label">Start Date</label><input type="date" className="form-input" {...register('startDate')} /></div>
             <div className="form-group"><label className="form-label">End Date</label><input type="date" className="form-input" {...register('endDate')} /></div>
           </div>

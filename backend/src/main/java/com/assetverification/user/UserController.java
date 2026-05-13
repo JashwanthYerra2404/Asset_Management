@@ -30,7 +30,7 @@ public class UserController {
     }
 
     @GetMapping("/role/{role}")
-    @PreAuthorize("hasAnyRole('ADMIN','COORDINATOR')")
+    @PreAuthorize("hasAnyRole('ADMIN','COORDINATOR','CUSTODIAN')")
     public ResponseEntity<List<User>> getUsersByRole(@PathVariable String role) {
         return ResponseEntity.ok(userService.getUsersByRole(UserRole.valueOf(role.toUpperCase())));
     }

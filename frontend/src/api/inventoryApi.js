@@ -14,3 +14,5 @@ export const bulkUpload = (file) => {
   return api.post('/inventory/upload', formData, { headers: { 'Content-Type': 'multipart/form-data' } });
 };
 export const remove = (id) => api.delete(`/inventory/${id}`);
+export const transfer = (data) => api.post('/inventory/transfer', data);
+export const getActiveDepartments = () => api.get('/inventory/active-departments');

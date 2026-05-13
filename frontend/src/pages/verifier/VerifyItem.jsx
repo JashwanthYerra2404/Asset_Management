@@ -40,7 +40,7 @@ export default function VerifyItem() {
             <div><span className="form-label">Location</span><p>{item.assetLocation || '—'}</p></div>
             <div><span className="form-label">Department</span><p>{item.department || '—'}</p></div>
             <div><span className="form-label">Supplier</span><p>{item.supplierName || '—'}</p></div>
-            <div><span className="form-label">Qty</span><p>{item.totalQty || '—'}</p></div>
+            <div><span className="form-label">Value</span><p>{item.assetValue != null ? `₹${Number(item.assetValue).toLocaleString('en-IN')}` : '—'}</p></div>
           </div>
         </div>
       )}

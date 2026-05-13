@@ -49,24 +49,26 @@ public class InventoryService {
             item.setAssetName(updates.getAssetName());
         if (updates.getAssetTagNumber() != null)
             item.setAssetTagNumber(updates.getAssetTagNumber());
-        if (updates.getTotalQty() != null)
-            item.setTotalQty(updates.getTotalQty());
+        if (updates.getAssetCategory() != null)
+            item.setAssetCategory(updates.getAssetCategory());
+        if (updates.getFinancialYear() != null)
+            item.setFinancialYear(updates.getFinancialYear());
         if (updates.getSupplierName() != null)
             item.setSupplierName(updates.getSupplierName());
-        if (updates.getDepartment() != null)
-            item.setDepartment(updates.getDepartment());
-        if (updates.getFundsFrom() != null)
-            item.setFundsFrom(updates.getFundsFrom());
-        if (updates.getIndentorName() != null)
-            item.setIndentorName(updates.getIndentorName());
         if (updates.getPoNumber() != null)
             item.setPoNumber(updates.getPoNumber());
+        if (updates.getPoDate() != null)
+            item.setPoDate(updates.getPoDate());
+        if (updates.getInvoiceNumber() != null)
+            item.setInvoiceNumber(updates.getInvoiceNumber());
+        if (updates.getInvoiceDate() != null)
+            item.setInvoiceDate(updates.getInvoiceDate());
+        if (updates.getAssetValue() != null)
+            item.setAssetValue(updates.getAssetValue());
+        if (updates.getDepartment() != null)
+            item.setDepartment(updates.getDepartment());
         if (updates.getAssetLocation() != null)
             item.setAssetLocation(updates.getAssetLocation());
-        if (updates.getWarrantyDetails() != null)
-            item.setWarrantyDetails(updates.getWarrantyDetails());
-        if (updates.getPresentLocation() != null)
-            item.setPresentLocation(updates.getPresentLocation());
         if (updates.getStatus() != null)
             item.setStatus(updates.getStatus());
         if (updates.getVerificationRemarks() != null)
@@ -78,7 +80,7 @@ public class InventoryService {
 
     public InventoryItem updateLocation(Long id, String newLocation) {
         InventoryItem item = getItemById(id);
-        item.setPresentLocation(newLocation);
+        item.setAssetLocation(newLocation);
         return inventoryRepository.save(item);
     }
 
@@ -104,5 +106,17 @@ public class InventoryService {
 
     public long countByDepartmentAndStatus(String department, ItemStatus status) {
         return inventoryRepository.countByDepartmentAndStatus(department, status);
+    }
+
+    public void transferAssets(List<Long> itemIds, Long newCustodianId) {
+        for (Long itemId : itemIds) {
+            InventoryItem item = getItemById(itemId);
+            item.setCustodianId(newCustodianId);
+            inventoryRepository.save(item);
+        }
+    }
+
+    public List<String> getActiveDepartments() {
+        return inventoryRepository.findDistinctActiveDepartments();
     }
 }

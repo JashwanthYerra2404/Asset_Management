@@ -85,4 +85,20 @@ public class InventoryController {
         inventoryService.deleteItem(id);
         return ResponseEntity.ok(Map.of("message", "Item deleted"));
     }
+
+    @GetMapping("/active-departments")
+    @PreAuthorize("hasAnyRole('ADMIN','COORDINATOR','HOD','VERIFIER','CUSTODIAN')")
+    public ResponseEntity<List<String>> getActiveDepartments() {
+        return ResponseEntity.ok(inventoryService.getActiveDepartments());
+    }
+
+    @PostMapping("/transfer")
+    @PreAuthorize("hasAnyRole('ADMIN','CUSTODIAN')")
+    public ResponseEntity<?> transferAssets(@RequestBody Map<String, Object> request) {
+        List<Integer> itemIdsRaw = (List<Integer>) request.get("itemIds");
+        List<Long> itemIds = itemIdsRaw.stream().map(Integer::longValue).toList();
+        Long newCustodianId = Long.valueOf(request.get("newCustodianId").toString());
+        inventoryService.transferAssets(itemIds, newCustodianId);
+        return ResponseEntity.ok(Map.of("message", "Assets transferred successfully"));
+    }
 }

@@ -47,6 +47,36 @@ export default function ReviewVerification() {
             <div><span className="form-label">Submitted</span><p>{task.submitted ? '✅ Yes' : '⏳ No'}</p></div>
             <div><span className="form-label">Remarks</span><p>{task.remarks || '—'}</p></div>
             <div><span className="form-label">Comments</span><p>{task.comments || '—'}</p></div>
+            {task.submitted && task.custodianAccepted === null && (
+              <div style={{ gridColumn: 'span 2', marginTop: 12 }}>
+                <div style={{ 
+                  background: 'rgba(239,159,39,0.08)',
+                  padding: '12px 16px',
+                  borderRadius: 10,
+                  border: '1px solid rgba(239,159,39,0.2)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 12,
+                  width: 'fit-content'
+                }}>
+                  <span style={{ fontSize: 20 }}>⏱️</span>
+                  <div>
+                    <span style={{ display: 'block', fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: 0.8, color: 'var(--accent)', marginBottom: 2 }}>Auto-Approval Deadline</span>
+                    <span style={{ fontSize: 15, fontWeight: 700, color: 'var(--accent)' }}>
+                      {(() => {
+                        const expiry = new Date(new Date(task.updatedAt).getTime() + 48 * 60 * 60 * 1000);
+                        const now = new Date();
+                        const diff = expiry - now;
+                        if (diff <= 0) return 'Auto-approving soon...';
+                        const hrs = Math.floor(diff / (1000 * 60 * 60));
+                        const mins = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
+                        return `${hrs}h ${mins}m remaining`;
+                      })()}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
