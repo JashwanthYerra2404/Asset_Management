@@ -87,13 +87,11 @@ export default function Sidebar({ open, onClose }) {
           ))}
         </nav>
 
-        {/* ── Logout ── */}
-        <div className="sidebar-footer">
-          <button className="sidebar-logout" onClick={handleLogout}>
-            <span style={{ fontSize: 15 }}>⎋</span> Logout
-          </button>
-        </div>
-      </aside>
-    </>
+      <div className={`navbar-user${menuOpen ? ' open' : ''}`}>
+        <span className={`user-badge role-${user.role?.toLowerCase()}`}>{user.role}</span>
+        <span style={{ fontSize: 14, color: 'var(--text-secondary)' }}>{user.fullName || user.username}</span>
+        <button className="btn btn-ghost btn-sm" onClick={handleLogout}>Logout</button>
+      </div>
+    </nav>
   );
 }
